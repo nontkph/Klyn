@@ -1,0 +1,16 @@
+{
+  "name": "Klyn",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Klyn": {
+        "$path": "src"
+      }
+    },
+    "ServerScriptService": {
+      "RunTest": {
+        "$path": "Dev"
+      }
+    }
+  }
+}
