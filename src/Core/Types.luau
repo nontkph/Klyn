@@ -11,7 +11,9 @@ export type Task =
 
 export type CleanupMethod<T> = string | ((T) -> ())
 export type Klyn = {
-	Add: <T>(self: Klyn, object: Task & T) -> T,
+	Add: (<T>(self: Klyn, object: Task & T, method: nil?, key: Key?) -> T)
+		& (<T>(self: Klyn, object: T, method: string, key: Key?) -> T)
+		& (<T>(self: Klyn, object: T, method: (T) -> (), key: Key?) -> T),
 	AddBulk: (self: Klyn, ...Task) -> (),
 	AddArray: (self: Klyn, objects: { read [number]: Task }) -> (),
 	AddWith: (<T>(self: Klyn, object: T, method: string, key: Key?) -> T)
@@ -46,7 +48,9 @@ export type Klyn = {
 export type Handle = { read _state: number }
 export type Runtime = {
 	Create: (capacity: number?) -> Handle,
-	Add: <T>(self: Handle, object: Task & T) -> T,
+	Add: (<T>(self: Handle, object: Task & T, method: nil?, key: Key?) -> T)
+		& (<T>(self: Handle, object: T, method: string, key: Key?) -> T)
+		& (<T>(self: Handle, object: T, method: (T) -> (), key: Key?) -> T),
 	AddBulk: (self: Handle, ...Task) -> (),
 	AddArray: (self: Handle, objects: { read [number]: Task }) -> (),
 	AddWith: (<T>(self: Handle, object: T, method: string, key: Key?) -> T)

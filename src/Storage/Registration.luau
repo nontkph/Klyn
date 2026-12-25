@@ -18,6 +18,8 @@ local extract = Index.extract
 local runOne = Runner.one
 
 local Registration = {}
+
+-- Validation
 local function isTask(object: any): boolean
 	local kind = type(object)
 	if kind == "function" or kind == "thread" then
@@ -33,7 +35,8 @@ local function isTask(object: any): boolean
 	return false
 end
 
-function Registration.Add(self: Internal, object: any): any
+-- Add
+local function addAutomatic(self: Internal, object: any): any
 	local kind = typeof(object)
 	if kind ~= "function" and kind ~= "thread" and kind ~= "Instance" and kind ~= "RBXScriptConnection" then
 		if kind ~= "table" or (type(object.Disconnect) ~= "function"
@@ -55,16 +58,15 @@ function Registration.Add(self: Internal, object: any): any
 	return object
 end
 
+-- Bulk Add
 local function append(self: Internal, source: { any }, count: number)
 	if count == 0 then
 		return
 	end
-
 	assertOpen(self)
 	if not self._items then
 		self._items = table.create(count)
 	end
-
 	local items = self._items :: { any }
 	local length = #items
 	if length > count * 2 then
@@ -81,7 +83,6 @@ function Registration.AddArray(self: Internal, objects: { any })
 	local length = rawlen(objects)
 	local snapshot = table.create(length)
 	local count = 0
-
 	for key, object in next, objects do
 		if type(key) ~= "number" or key < 1 or key > length or key % 1 ~= 0 then
 			error("Expected a dense array", 2)
@@ -89,76 +90,73 @@ function Registration.AddArray(self: Internal, objects: { any })
 		snapshot[key] = object
 		count += 1
 	end
-
 	if count ~= length then
 		error("Array contains holes", 2)
 	end
-
 	for i = 1, length do
 		if not isTask(snapshot[i]) then
 			error("Invalid cleanup task", 2)
 		end
 	end
-
 	assertOpen(self)
 	append(self, snapshot, length)
 end
 
 function Registration.AddBulk(self: Internal, ...: any)
-    assertOpen(self)
+	assertOpen(self)
+	local count = select("#", ...)
+	if count == 0 then
+		return
+	end
 
-    local count = select("#", ...)
-    if count == 0 then
-        return
-    end
+	if self._items and count <= 4 then
+		local first, second, third, fourth = ...
+		if
+			not isTask(first)
+			or (count >= 2 and not isTask(second))
+			or (count >= 3 and not isTask(third))
+			or (count == 4 and not isTask(fourth))
+		then
+			error("Invalid cleanup task", 2)
+		end
+		assertOpen(self)
+		local current = self._items
+		local items: { any }
+		if current then
+			items = current
+		else
+			items = table.create(count)
+			self._items = items
+		end
+		table.insert(items, first)
+		if count >= 2 then
+			table.insert(items, second)
+		end
+		if count >= 3 then
+			table.insert(items, third)
+		end
+		if count == 4 then
+			table.insert(items, fourth)
+		end
+		return
+	end
 
-    if self._items and count <= 4 then
-        local first, second, third, fourth = ...
-        if
-            not isTask(first)
-            or (count >= 2 and not isTask(second))
-            or (count >= 3 and not isTask(third))
-            or (count == 4 and not isTask(fourth))
-        then
-            error("Invalid cleanup task", 2)
-        end
+	local values = { ... }
+	for i = 1, count do
+		if not isTask(values[i]) then
+			error("Invalid cleanup task", 2)
+		end
+	end
 
-        assertOpen(self)
-
-        local current = self._items
-        local items: {any}
-
-        if current then
-            items = current
-        else
-            items = table.create(count)
-            self._items = items
-        end
-
-        table.insert(items, first)
-        if count >= 2 then table.insert(items, second) end
-        if count >= 3 then table.insert(items, third) end
-        if count == 4 then table.insert(items, fourth) end
-        return
-    end
-
-    local values = { ... }
-
-    for i = 1, count do
-        if not isTask(values[i]) then
-            error("Invalid cleanup task", 2)
-        end
-    end
-
-    assertOpen(self)
-
-    if self._items == false then
-        self._items = values
-    else
-        append(self, values, count)
-    end
+	assertOpen(self)
+	if self._items == false then
+		self._items = values
+	else
+		append(self, values, count)
+	end
 end
 
+-- Custom Cleanup
 function Registration.AddWith(self: Internal, object: any, method: any, key: Key?): any
 	assertOpen(self)
 	if object == nil then
@@ -214,7 +212,7 @@ function Registration.AddWith(self: Internal, object: any, method: any, key: Key
 		end
 		insert(self, key, cleanup, object)
 	else
-		Registration.Add(self, cleanup)
+		addAutomatic(self, cleanup)
 	end
 	if trackTarget then
 		local data = getMetadata(self)
@@ -228,15 +226,20 @@ function Registration.AddWith(self: Internal, object: any, method: any, key: Key
 	return object
 end
 
+-- Keyed Access
 function Registration.Get(self: Internal, key: Key): any
 	local data = self._meta
-	if not data then return nil end
-
+	if not data then
+		return nil
+	end
 	local index = data.Index[key]
-	if not index then return nil end
-
+	if not index then
+		return nil
+	end
 	local value = data.Values and data.Values[index]
-	if value ~= nil then return value end
+	if value ~= nil then
+		return value
+	end
 	return (self._items :: { any })[index]
 end
 
@@ -252,20 +255,24 @@ end
 
 function Registration.Remove(self: Internal, key: Key): boolean
 	local entry = extract(self, key)
-	if entry == nil then return false end
-
+	if entry == nil then
+		return false
+	end
 	runOne(entry)
 	return true
 end
 
 function Registration.Replace(self: Internal, key: Key, object: any): any
 	assertOpen(self)
-	if not isTask(object) or key == nil or (type(key) == "number" and key ~= key) then error("Invalid replacement", 2) end
+	if not isTask(object) or key == nil or (type(key) == "number" and key ~= key) then
+		error("Invalid replacement", 2)
+	end
 	assertOpen(self)
 
 	local data = self._meta
 	local index = data and data.Index[key]
-	if not data or not index then insert(self, key, object, nil)
+	if not data or not index then
+		insert(self, key, object, nil)
 		return object
 	end
 
@@ -284,6 +291,15 @@ function Registration.Replace(self: Internal, key: Key, object: any): any
 	end
 	runOne(entry)
 	return object
+end
+
+function Registration.Add(self: Internal, object: any, method: any?, key: Key?): any
+	if method ~= nil then
+		return Registration.AddWith(self, object, method, key)
+	elseif key ~= nil then
+		return Registration.Replace(self, key, object)
+	end
+	return addAutomatic(self, object)
 end
 
 Registration.Set = Registration.Replace

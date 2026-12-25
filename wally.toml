@@ -1,12 +1,19 @@
 [package]
 name = "nontkph/klyn"
 description = "Lightweight cleanup scopes with keyed tasks, strict LIFO and incremental cleanup."
-version = "0.1.0"
+version = "0.1.2"
 license = "Apache-2.0"
 authors = ["nontkph"]
 registry = "https://github.com/UpliftGames/wally-index"
 realm = "shared"
-exclude = ["Dev", "Tests", "Klyn.project.json", "sourcemap.json"]
 
-[dev-dependencies]
+include = [
+    "src",
+    "src/**",
+    "default.project.json",
+    "wally.toml",
+    "LICENSE.md",
+    "CHANGELOG.md"
+]
 
+[dependencies]
