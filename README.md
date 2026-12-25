@@ -23,11 +23,11 @@ Klyn was designed to stay **reasonably fast** for real-world workloads while put
 
 ### Wally
 
-Add Klyn to your `wally.toml` (verify the published scope, package name, and version before committing):
+Add Klyn to your `wally.toml`:
 
 ```toml
 [dependencies]
-Klyn = "nontkph/klyn@0.1.0"
+Klyn = "nontkph/klyn@0.1.2"
 ```
 ### Roblox Creator Store
 
@@ -35,8 +35,6 @@ Klyn = "nontkph/klyn@0.1.0"
 - **Link:** [Click Here](https://create.roblox.com/store/asset/103452539356258/Klyn)
 
 ## Module Overview
-
-> Contents inside the attached archive were not decoded in this session; verify exact exports and type signatures against each file in `src/`.
 
 * `src/init.luau` — Package entry point and scope constructor.
 * `src/Core/State.luau` — Internal scope state flags and transitions.
@@ -49,34 +47,56 @@ Klyn = "nontkph/klyn@0.1.0"
 
 ## API Reference
 
-> Confirm exact parameter lists, overloads, and return values against `src/init.luau`.
-
 | Category | API | Description |
 | :--- | :--- | :--- |
-| Lifecycle | `Klyn.new()` | Creates a new cleanup scope. |
+| Lifecycle | `Klyn.new(capacity?)` | Creates a new cleanup scope. |
 | Lifecycle | `Clean()` | Runs registered cleanup actions while keeping the scope reusable. |
-| Lifecycle | `CleanStep(count)` | Executes a bounded number of cleanup entries. |
-| Lifecycle | `CleanFor(budgetSeconds)` | Executes cleanup entries within a time budget. |
+| Lifecycle | `CleanStep(count)` | Processes up to the specified number of slots; returns whether cleanup is complete. |
+| Lifecycle | `CleanFor(milliseconds)` | Executes cleanup entries within a millisecond budget; returns whether cleanup is complete. |
 | Lifecycle | `Destroy()` | Executes final cleanup and permanently marks the scope destroyed. |
 | State | `Count()` | Returns the number of tracked entries. |
-| State | `IsCleaning()` | Returns whether a cleanup pass is currently running. |
+| State | `IsCleaning()` | Returns whether cleanup is running or paused. |
 | State | `IsDestroyed()` | Returns whether the scope has been destroyed. |
-| Registration | `Add(task, cleanupMethod?)` | Registers a function, connection, Instance, thread, or object for cleanup. |
+| Registration | `Add(task, method?, key?)` | Registers a task and returns it. Uses automatic cleanup unless a method name or callback is supplied; optionally assigns a key. |
+| Registration | `AddWith(task, method, key?)` | Registers explicit cleanup; retained for backward compatibility. |
+| Registration | `AddArray(tasks)` | Registers a dense array of automatic cleanup tasks. |
 | Registration | `AddBulk(...)` | Registers multiple cleanup targets in a single call. |
-| Registration | `AddPromise(promise)` | Attaches cleanup/cancellation tracking for a promise. |
-| Registration | `Extend(other)` | Links or merges another cleanup scope into this scope. |
-| Keyed / Stack | `Set(key, task, cleanupMethod?)` | Stores or replaces a keyed cleanup entry. |
-| Keyed / Stack | `Pop()` | Removes and cleans the most recent entry while preserving LIFO order. |
-| Keyed / Stack | `Remove(key)` | Removes a specific keyed entry without breaking remaining order. |
+| Registration | `AddPromise(promise)` | Registers the promise and calls its cancel method during cleanup. |
+| Registration | `Extend(capacity?)` | Creates and returns a child scope owned by this scope. |
+| Keyed / Stack | `Set(key, task)` | Stores or replaces a keyed cleanup entry. |
+| Keyed / Stack | `Replace(key, task)` | Alias of `Set`. |
+| Keyed / Stack | `Get(key)` | Returns the keyed task or nil. |
+| Keyed / Stack | `Has(key)` | Returns whether a key is registered. |
+| Keyed / Stack | `Pop(key)` | Detaches and returns a keyed task without cleaning it; returns nil if missing. |
+| Keyed / Stack | `Remove(key)` | Removes and cleans a keyed entry; returns whether it existed. |
+| Maintenance | `Klyn.ClearCache()` | Releases shared cleanup caches. |
 | Maintenance | `Compact()` | Compacts internal slots after removals. |
 | Helpers | `Connect(signal, callback)` | Connects a signal and registers the resulting connection. |
 | Helpers | `Once(signal, callback)` | Connects a single-fire signal handler and registers it. |
 | Helpers | `Clone(instance)` | Clones an `Instance` and tracks the clone for cleanup. |
 | Helpers | `Delay(seconds, callback)` | Schedules a delayed task under scope control. |
 | Linking | `BindToRenderStep(name, priority, fn)` | Registers a render-step binding for cleanup. |
-| Linking | `LinkToInstance(instance, allowDestroy?)` | Ties scope teardown to an `Instance` lifetime. |
-| Linking | `LinkAdditional(instance, key?)` | Attaches an additional linked instance. |
-| Linking | `Unlink(key?)` | Removes instance lifetime links. |
+| Linking | `LinkToInstance(instance)` | Ties scope teardown to an `Instance` lifetime. |
+| Linking | `LinkAdditional(instance)` | Attaches an additional linked instance. |
+| Linking | `Unlink()` | Disconnects all instance lifetime links. |
+
+### Cleanup methods
+
+Automatic table cleanup checks `Disconnect`, `Destroy`, then `destroy`. Explicit method names or callbacks bypass automatic method lookup. Use an explicit method for strict-metatable objects that do not expose the default methods.
+
+```lua
+scope:Add(part)
+scope:Add(signal, "DisconnectAll")
+scope:Add(object, function(target)
+    target:Dispose()
+end)
+scope:Add(part, nil, "Part")
+scope:Add(signal, "DisconnectAll", "Signal")
+```
+
+### Runtime API
+
+`Klyn.Runtime.Create(capacity?)` returns a handle. The runtime exposes the same scope operations as functions accepting the handle as their first argument (for example, `Klyn.Runtime.Add(handle, task, method?, key?)` and `Klyn.Runtime.Destroy(handle)`). `Runtime.Extend(handle, capacity?)` returns a child handle.
 
 ## Usage
 
@@ -115,7 +135,7 @@ Controller.__index = Controller
 
 export type Controller = setmetatable<{
 	_root: Instance,
-	_scope: any,
+	_scope: Klyn.Klyn,
 }, typeof(Controller)>
 
 function Controller.new(root: Instance): Controller
@@ -126,7 +146,7 @@ function Controller.new(root: Instance): Controller
 		_scope = scope,
 	}, Controller)
 
-	scope:LinkToInstance(root, false)
+	scope:LinkToInstance(root)
 
 	scope:Add(task.spawn(function()
 		while true do
@@ -153,36 +173,9 @@ end
 return Controller
 ```
 
-## Feature Comparison
-
-Grouped by category for readability (`Y` = supported, `-` = not detected in suite).
-
-| Category | Feature | Klyn | Trove | Cull | Scythe | Maid | Janitor |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Core** | `Add` | Y | Y | Y | Y | Y | Y |
-|  | `AddBulk` | Y | \- | Y | Y | \- | \- |
-|  | `AddPromise` | Y | Y | \- | \- | \- | \- |
-|  | `Extend` | Y | Y | Y | \- | \- | \- |
-| **Keyed & Stack** | `Keyed Set` | Y | \- | Y | \- | \- | \- |
-|  | `Pop` | Y | Y | Y | Y | \- | \- |
-|  | `Remove` | Y | Y | Y | \- | \- | \- |
-|  | `Compact` | Y | \- | \- | \- | \- | \- |
-| **Helpers** | `Connect` | Y | Y | Y | \- | \- | \- |
-|  | `Once` | Y | Y | \- | \- | \- | \- |
-|  | `Clone` | Y | Y | Y | \- | \- | \- |
-|  | `Delay` | Y | \- | \- | \- | \- | \- |
-| **Maintenance** | `CleanStep` | Y | \- | \- | \- | \- | \- |
-|  | `CleanFor` | Y | \- | \- | \- | \- | \- |
-|  | `Count` | Y | \- | \- | Y | \- | \- |
-| **State** | `IsCleaning` | Y | \- | \- | \- | \- | \- |
-|  | `IsDestroyed` | Y | \- | \- | \- | \- | \- |
-| **Roblox Hooks** | `BindToRenderStep` | Y | Y | \- | \- | \- | \- |
-|  | `LinkToInstance` | Y | Y | Y | \- | Y | \- |
-|  | `LinkAdditional` | Y | \- | \- | \- | \- | \- |
-|  | `Unlink` | Y | \- | \- | \- | \- | \- |
-| **Total** | **Detected APIs** | **21 / 21** | **10 / 21** | **9 / 21** | **4 / 21** | **2 / 21** | **1 / 21** |
-
 ## Safety and Correctness
+
+Historical results from the previous implementation, before the v0.1.2 Add API update. These are not fresh v0.1.2 verification results.
 
 | Test | Klyn | Cull | Trove | Janitor | Scythe | Maid |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -226,7 +219,7 @@ Grouped by category for readability (`Y` = supported, `-` = not detected in suit
 
 ## Benchmark Results
 
-Captured in Roblox Studio server execution (`us/op`, median across 15 shuffled samples with 3 warmup samples; lower is faster).
+Historical results recorded before v0.1.2. Captured in Roblox Studio server execution (`us/op`, median across 15 shuffled samples with 3 warmup samples; lower is faster).
 
 ### Tier 100 ops
 
@@ -279,7 +272,6 @@ Captured in Roblox Studio server execution (`us/op`, median across 15 shuffled s
 ### Pros
 
 * 100.0% pass rate (24/24 applicable safety checks) with strict LIFO ordering plus error and yield isolation.
-* Full 21/21 detected feature coverage compared to minimal alternatives.
 * Low `MAD%` across mid and large benchmark tiers, with competitive `Clean` and `Destroy` latency (`0.0247–0.0253 us/op` at 10k–100k ops).
 
 ### Cons
@@ -289,5 +281,6 @@ Captured in Roblox Studio server execution (`us/op`, median across 15 shuffled s
 
 ### Limitations
 
+* Automatic method discovery may fail on strict metatables that throw for missing members. Specify the cleanup method explicitly in these cases.
 * Does not implement `PopObject` or `RemoveObject` semantics (`N/A` in the test suite).
 * Benchmark figures reflect a single Studio server run; `mem delta KB` values depend on GC timing and should not be interpreted as leak proofs.
